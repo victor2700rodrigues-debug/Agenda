@@ -128,7 +128,7 @@ function renderAgenda(all,agendados,lembAtivos,t){
    <p class="meta">${WDF[d.getDay()]}, ${d.getDate()} de ${MESF[d.getMonth()]} · ${hoje?hoje+(hoje>1?" serviços hoje":" serviço hoje"):"nenhum serviço hoje"}</p></div>
    <div class="summary">
     <button class="stat" data-act="dia" data-dia="${t}"><i style="background:var(--accent-soft)">🗓️</i><b>${hoje}</b><span>Hoje</span></button>
-    <button class="stat" data-act="filtro" data-f="concluidos"><i style="background:var(--ok-soft)">💰</i><b class="money">${moneyShort(fat)}</b><span>No mês</span></button>
+    <button class="stat" data-act="relatorio" aria-label="Relatório do mês"><i style="background:var(--ok-soft)">💰</i><b class="money">${moneyShort(fat)}</b><span>No mês</span></button>
     <button class="stat alert" data-go="lembretes"><i style="background:var(--warn-soft)">🔔</i><b>${lembAtivos.length}</b><span>Para oferecer</span></button>
    </div>`;
   const prox=agendados.find(s=>s.data>=t);
@@ -219,7 +219,7 @@ async function sheetAdmin(){
    <div class="sheet-actions"><button data-close>Fechar</button></div>`,bg=>{bg.querySelector("#adm-busca").oninput=e=>bg.querySelector("#adm-lista").innerHTML=lista(e.target.value.toLowerCase().trim())})}
 function sheetConta(){const u=auth.currentUser||{};
   openSheet(`<h3>${esc(u.displayName||"Sua conta")}</h3><p class="meta">${esc(u.email||"")}</p><div class="conta">
-   ${ehAdmin()?'<button data-act="admin">Painel do administrador</button>':""}<button data-act="empresa-dados">Seus dados no PDF do orçamento</button>${!instalarBtn.hidden?'<button data-act="instalar">Instalar app no celular</button>':""}<button id="sair">Sair da conta</button></div>
+   ${ehAdmin()?'<button data-act="admin">Painel do administrador</button>':""}<button data-act="relatorio">Relatório do mês</button><button data-act="planilha">Baixar planilha (backup)</button><button data-act="empresa-dados">Seus dados no PDF do orçamento</button>${!instalarBtn.hidden?'<button data-act="instalar">Instalar app no celular</button>':""}<button id="sair">Sair da conta</button></div>
    <div class="sheet-actions"><button data-close>Fechar</button></div>`,bg=>{bg.querySelector("#sair").onclick=()=>{close();signOut(auth)}})}
 function renderClientes(){
   const q=(document.getElementById("busca").value||"").toLowerCase().trim(),t=today(),all=svcs();
@@ -418,6 +418,98 @@ async function baixarPDF(id,skipCheck){
   const url=URL.createObjectURL(gerarPDF(o)),a=document.createElement("a");a.href=url;a.download=nome;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),4000);toast("PDF baixado")}
 
+/* ---------- backup em planilha e relatório mensal ---------- */
+const scripts={};
+function loadScript(src,pronto){if(pronto())return Promise.resolve();if(scripts[src])return scripts[src];
+  return scripts[src]=new Promise((ok,no)=>{const sc=document.createElement("script");sc.src=src;sc.onload=ok;sc.onerror=()=>{delete scripts[src];sc.remove();no()};document.head.appendChild(sc)})}
+const loadXLSX=()=>loadScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",()=>window.XLSX);
+const nomeArq=s=>s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^\w\- ]+/g,"").trim();
+const dataBR=s=>{if(!s)return"";const d=parse(s);return pad(d.getDate())+"/"+pad(d.getMonth()+1)+"/"+d.getFullYear()};
+const STATUS_TXT={agendado:"Agendado",concluido:"Concluído",previsto:"Pré-agendado (lembrete)",cancelado:"Cancelado"};
+function baixarBlob(blob,nome){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=nome;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)}
+// Só lê os dados: não altera nada no Firebase.
+async function exportarPlanilha(){
+  if(carregadas.size<COLS.length)return toast("Ainda carregando seus dados. Tente de novo em alguns segundos.");
+  try{await loadXLSX()}catch(e){return toast("Não foi possível preparar a planilha. Verifique a internet e tente de novo.")}
+  const X=window.XLSX,wb=X.utils.book_new(),ord=(m,f)=>[...m.entries()].map(([id,v])=>({id,...v})).sort(f);
+  const aba=(nome,cab,linhas,larg)=>{const ws=X.utils.aoa_to_sheet([cab,...linhas]);ws["!cols"]=larg.map(w=>({wch:w}));ws["!autofilter"]={ref:X.utils.encode_range({s:{r:0,c:0},e:{r:linhas.length,c:cab.length-1}})};X.utils.book_append_sheet(wb,ws,nome)};
+  const clientes=ord(S.clientes,(a,b)=>String(a.nome).localeCompare(String(b.nome),"pt-BR"));
+  aba("Clientes",["Nome","Tipo","CPF/CNPJ","Telefone","Endereço","Qtd. equipamentos","Equipamentos","Cadastrado em"],
+    clientes.map(c=>[c.nome||"",isPJ(c)?"Empresa (CNPJ)":"Pessoa física (CPF)",c.documento||"",c.telefone||"",c.endereco||"",equipsDe(c).length,equipsDe(c).map(e=>e.nome).join(", "),dataBR(c.criadoEm)]),[32,20,20,18,34,10,50,14]);
+  const eqLinhas=[];for(const c of clientes){const st=equipStatus(c.id);equipsDe(c).forEach(e=>{const x=eqCampos(e),s=st[e.id]||{};
+    eqLinhas.push([c.nome||"",x.local||"",x.btus?btusFmt(x.btus):"",x.marca||"",x.modelo||"",x.serie||"",s.ult?dataBR(s.ult.data):"",s.prox?dataBR(s.prox.data):""])})}
+  aba("Equipamentos",["Cliente","Local","BTUs","Marca","Tipo / modelo","Nº de série","Última manutenção","Próxima marcada"],eqLinhas,[30,16,10,14,22,16,16,16]);
+  aba("Serviços",["Data","Hora","Cliente","Tipo","Situação","Valor (R$)","Equipamentos","Materiais","Observações"],
+    ord(S.servicos,(a,b)=>byDate(b,a)).map(s=>[dataBR(s.data),s.hora||"",cli(s.clienteId).nome||"",s.tipo||"",STATUS_TXT[s.status]||s.status||"",+s.valor||0,svcEquipTxt(s),matTxt(s),s.obs||""]),[12,7,30,22,22,12,40,40,40]);
+  aba("Orçamentos",["Data","Cliente","Serviço","Situação","Materiais (R$)","Mão de obra (R$)","Total (R$)","Itens","Observações"],
+    ord(S.orcamentos,(a,b)=>String(b.data).localeCompare(String(a.data))).map(o=>{const m=(o.itens||[]).reduce((a,i)=>a+i.qtd*(i.preco||0),0);
+      return[dataBR(o.data),orcNome(o),o.servico||"",o.status==="aprovado"?"Virou serviço":"Em aberto",m,+o.maoDeObra||0,orcTotal(o),(o.itens||[]).map(i=>qfmt(i.qtd)+" "+(i.unidade||"")+" "+i.nome).join(", "),o.obs||""]}),[12,30,22,14,14,14,14,50,40]);
+  aba("Estoque",["Material","Quantidade","Unidade","Mínimo","Custo unit. (R$)","Preço ao cliente (R$)"],
+    ord(S.materiais,(a,b)=>String(a.nome).localeCompare(String(b.nome),"pt-BR")).map(m=>[m.nome||"",+m.quantidade||0,m.unidade||"",+m.minimo||0,+m.custo||0,+m.preco||0]),[34,12,10,10,16,18]);
+  const out=X.write(wb,{bookType:"xlsx",type:"array"});
+  baixarBlob(new Blob([out],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),"Climatiza backup "+today()+".xlsx");
+  toast("Planilha baixada")}
+
+// Relatório do mês: serviços concluídos, faturamento, custo de material, tipos e orçamentos.
+const mesTxt=m=>{const [y,mm]=m.split("-").map(Number);return MESF[mm-1]+" de "+y};
+const mesMais=(m,n)=>addMonths(m+"-01",n).slice(0,7);
+const custoMat=s=>(s.materiais||[]).reduce((a,u)=>a+(+u.qtd||0)*(+S.materiais.get(u.materialId)?.custo||0),0);
+function dadosMes(m){
+  const all=svcs(),feitos=all.filter(s=>s.status==="concluido"&&String(s.data).startsWith(m)).sort(byDate);
+  const fat=feitos.reduce((a,s)=>a+(+s.valor||0),0),custo=feitos.reduce((a,s)=>a+custoMat(s),0);
+  const tipos=new Map();for(const s of feitos){const t=tipos.get(s.tipo)||{n:0,v:0};t.n++;t.v+=+s.valor||0;tipos.set(s.tipo,t)}
+  const mats=new Map();for(const s of feitos)for(const u of s.materiais||[]){const k=u.nome+"|"+(u.unidade||"");mats.set(k,{nome:u.nome,unidade:u.unidade||"",qtd:(mats.get(k)?.qtd||0)+(+u.qtd||0)})}
+  const orcs=[...S.orcamentos.values()].filter(o=>String(o.data).startsWith(m)),falta=all.filter(s=>s.status==="agendado"&&String(s.data).startsWith(m));
+  return{m,feitos,fat,custo,ticket:feitos.length?fat/feitos.length:0,clientes:new Set(feitos.map(s=>s.clienteId)).size,
+    tipos:[...tipos.entries()].sort((a,b)=>b[1].v-a[1].v||b[1].n-a[1].n),mats:[...mats.values()].sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR")),
+    orcs:orcs.length,aprov:orcs.filter(o=>o.status==="aprovado").length,orcTotal:orcs.reduce((a,o)=>a+orcTotal(o),0),falta:falta.length,faltaV:falta.reduce((a,s)=>a+(+s.valor||0),0)}}
+const brl0=v=>Number(v||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+function variacao(a,b){if(!b)return"";const p=Math.round((a-b)/b*100);return(p>0?"+":"")+p+"% em relação ao mês anterior"}
+function sheetRelatorio(m=today().slice(0,7)){
+  const d=dadosMes(m),ant=dadosMes(mesMais(m,-1)),mesAtual=today().slice(0,7);
+  openSheet(`<div class="rel-nav"><button class="small" id="r-ant" aria-label="Mês anterior">‹</button><h3>${mesTxt(m).replace(/^./,c=>c.toUpperCase())}</h3><button class="small" id="r-prox" aria-label="Próximo mês" ${m>=mesAtual?"disabled":""}>›</button></div>
+   <div class="summary rel-sum"><div class="stat"><b class="money">${moneyShort(d.fat)}</b><span>Faturamento</span></div><div class="stat"><b>${d.feitos.length}</b><span>Serviços feitos</span></div><div class="stat"><b class="money">${moneyShort(d.ticket)}</b><span>Média por serviço</span></div></div>
+   <p class="meta">${[variacao(d.fat,ant.fat),d.clientes?d.clientes+(d.clientes>1?" clientes atendidos":" cliente atendido"):"",d.custo?"material usado: "+brl0(d.custo)+" (sobra "+brl0(d.fat-d.custo)+")":""].filter(Boolean).join(" · ")}</p>
+   ${m===mesAtual&&d.falta?`<p class="meta">Ainda ${d.falta>1?"faltam "+d.falta+" serviços agendados":"falta 1 serviço agendado"} neste mês${d.faltaV?" ("+brl0(d.faltaV)+")":""}.</p>`:""}
+   ${d.tipos.length?`<div class="field"><label>Por tipo de serviço</label><div class="hist">${d.tipos.map(([t,x])=>`<div><span>${esc(t)} · ${x.n}</span><span>${brl0(x.v)}</span></div>`).join("")}</div></div>`:""}
+   ${d.orcs?`<div class="field"><label>Orçamentos</label><div class="hist"><div><span>${d.orcs} ${d.orcs>1?"feitos":"feito"} · ${d.aprov} ${d.aprov===1?"virou":"viraram"} serviço</span><span>${brl0(d.orcTotal)}</span></div></div></div>`:""}
+   ${d.mats.length?`<div class="field"><label>Material usado</label><div class="hist">${d.mats.map(x=>`<div><span>${esc(x.nome)}</span><span>${qfmt(x.qtd)} ${esc(x.unidade)}</span></div>`).join("")}</div></div>`:""}
+   <div class="field"><label>Serviços feitos</label><div class="hist">${d.feitos.length?d.feitos.map(s=>`<div><span>${short(s.data)} · ${esc(cli(s.clienteId).nome)}<br><small class="meta">${esc(s.tipo)}</small></span><span>${brl0(s.valor)}</span></div>`).join(""):'<p class="meta">Nenhum serviço concluído neste mês.</p>'}</div></div>
+   <div class="sheet-actions"><button data-close>Fechar</button><button class="primary" id="r-pdf" ${d.feitos.length||d.orcs?"":"disabled"}>Baixar PDF</button></div>`,bg=>{
+    bg.querySelector("#r-ant").onclick=()=>sheetRelatorio(mesMais(m,-1));
+    bg.querySelector("#r-prox").onclick=()=>sheetRelatorio(mesMais(m,1));
+    bg.querySelector("#r-pdf").onclick=async()=>{try{await loadJsPDF()}catch(e){return toast("Não foi possível preparar o PDF. Verifique a internet e tente de novo.")}
+      baixarBlob(pdfRelatorio(d,ant),nomeArq("Relatorio Climatiza "+m)+".pdf");toast("PDF baixado")}})}
+function pdfRelatorio(d,ant){
+  const {jsPDF}=window.jspdf,doc=new jsPDF({unit:"mm",format:"a4"}),e=empresa(),W=210,M=16,R=W-M;let y=20;
+  const brl=v=>brl0(v).replace(/ /g," "),accent=[15,111,143],ink=[20,35,44],muted=[91,109,120],line=[213,224,230];
+  doc.setFont("helvetica","bold");doc.setFontSize(17);doc.setTextColor(...ink);doc.text(e.nome||"Climatiza",M,y);
+  doc.setTextColor(...accent);doc.setFontSize(13);doc.text("RELATÓRIO MENSAL",R,y,{align:"right"});
+  doc.setFont("helvetica","normal");doc.setFontSize(10);doc.setTextColor(...muted);
+  doc.text(mesTxt(d.m).replace(/^./,c=>c.toUpperCase()),R,y+6,{align:"right"});
+  doc.text("Gerado em "+dataBR(today()),R,y+11,{align:"right"});
+  y+=16;doc.setDrawColor(...accent);doc.setLineWidth(.6);doc.line(M,y,R,y);y+=10;
+  const box=[["FATURAMENTO",brl(d.fat)],["SERVIÇOS FEITOS",String(d.feitos.length)],["MÉDIA POR SERVIÇO",brl(d.ticket)],["CLIENTES ATENDIDOS",String(d.clientes)]],bw=(R-M-9)/4;
+  box.forEach(([l,v],i)=>{const x=M+i*(bw+3);doc.setFillColor(238,243,246);doc.roundedRect(x,y,bw,18,2,2,"F");
+    doc.setFontSize(7);doc.setTextColor(...muted);doc.text(l,x+3,y+6);doc.setFont("helvetica","bold");doc.setFontSize(12);doc.setTextColor(...ink);doc.text(v,x+3,y+13.5);doc.setFont("helvetica","normal")});
+  y+=25;doc.setFontSize(9);doc.setTextColor(...muted);
+  const notas=[ant.fat&&"Mês anterior: "+brl(ant.fat)+" ("+variacao(d.fat,ant.fat)+").",d.custo&&"Material usado (pelo custo cadastrado): "+brl(d.custo)+". Sobra depois do material: "+brl(d.fat-d.custo)+".",
+    d.orcs&&"Orçamentos no mês: "+d.orcs+" ("+brl(d.orcTotal)+"), "+d.aprov+(d.aprov===1?" virou":" viraram")+" serviço."].filter(Boolean);
+  notas.forEach(t=>{const l=doc.splitTextToSize(t,R-M);doc.text(l,M,y);y+=l.length*4.5+1});y+=4;
+  const tabela=(titulo,cab,xs,linhas)=>{if(!linhas.length)return;if(y>255){doc.addPage();y=20}
+    doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(...ink);doc.text(titulo,M,y);y+=6;
+    const head=()=>{doc.setFillColor(238,243,246);doc.rect(M,y-4.5,R-M,7,"F");doc.setFont("helvetica","bold");doc.setFontSize(9);doc.setTextColor(...ink);
+      cab.forEach((t,i)=>doc.text(t,xs[i].x+(xs[i].a?-2:2),y,{align:xs[i].a||"left"}));y+=7;doc.setFont("helvetica","normal")};head();
+    for(const r of linhas){const w=xs.map((k,i)=>k.w?doc.splitTextToSize(String(r[i]??""),k.w):[String(r[i]??"")]),h=Math.max(...w.map(x=>x.length))*4.3+2;
+      if(y+h>282){doc.addPage();y=20;head()}
+      doc.setTextColor(...ink);w.forEach((t,i)=>doc.text(t,xs[i].x+(xs[i].a?-2:2),y,{align:xs[i].a||"left"}));
+      y+=h;doc.setDrawColor(...line);doc.setLineWidth(.2);doc.line(M,y-3,R,y-3);y+=1.5}
+    y+=6};
+  tabela("Por tipo de serviço",["Tipo","Qtd","Valor"],[{x:M,w:110},{x:150,a:"right"},{x:R,a:"right"}],d.tipos.map(([t,x])=>[t,x.n,brl(x.v)]));
+  tabela("Serviços feitos",["Data","Cliente","Serviço","Valor"],[{x:M,w:18},{x:36,w:72},{x:112,w:50},{x:R,a:"right"}],d.feitos.map(s=>[dataBR(s.data).slice(0,5),cli(s.clienteId).nome||"",s.tipo||"",brl(s.valor)]));
+  tabela("Material usado",["Material","Quantidade"],[{x:M,w:130},{x:R,a:"right"}],d.mats.map(x=>[x.nome,qfmt(x.qtd)+" "+x.unidade]));
+  return doc.output("blob")}
+
 /* ---------- modais ---------- */
 const root=document.getElementById("modal-root");
 function openSheet(html,onMount){root.innerHTML=`<div class="sheet-bg" id="sheet-bg"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
@@ -575,6 +667,8 @@ document.addEventListener("click",e=>{
     case"lseg":lembSeg=t.dataset.f;render();return;
     case"msg":return sheetMsg(id);
     case"admin":return sheetAdmin();
+    case"relatorio":return sheetRelatorio();
+    case"planilha":close();return exportarPlanilha();
     case"empresa-dados":return sheetEmpresa();
     case"instalar":close();return instalarBtn.click();
     case"concluir":return sheetConcluir(id);

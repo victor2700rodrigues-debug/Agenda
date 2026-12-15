@@ -8,15 +8,17 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
     // Perfil de cada conta (e-mail, último acesso, contagens).
-    // O dono grava o próprio; só o administrador lê todos.
+    // O dono grava o próprio (só os campos que o app usa, sem apagar); só o administrador lê todos.
     match /perfis/{uid} {
-      allow write: if request.auth != null
+      allow create, update: if request.auth != null
         && request.auth.uid == uid
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasOnly(["email", "nome", "provedor", "criadoEm", "ultimoAcesso", "contagem"]);
       allow read: if request.auth != null
         && (request.auth.uid == uid
           || (request.auth.token.email == "victor2700rodrigues@gmail.com"
             && request.auth.token.email_verified == true));
     }
+    // Qualquer outro caminho fica fechado (o Firestore já nega o que não está liberado acima).
   }
 }
