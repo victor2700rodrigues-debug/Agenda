@@ -1,6 +1,6 @@
 # Climatiza
 
-App para quem faz manutenção de ar condicionado: agenda de serviços, manutenção pré-agendada em 3 ou 6 meses, lembretes com WhatsApp, clientes CPF/CNPJ, estoque de materiais, orçamentos com PDF.
+App para quem faz manutenção de ar condicionado: agenda de serviços, manutenção pré-agendada em 3 ou 6 meses, lembretes com WhatsApp, clientes CPF/CNPJ, estoque de materiais, orçamentos com PDF, relatório mensal (na tela e em PDF) e backup em planilha Excel (menu da conta). Instalável no celular e abre sem internet.
 
 Login com Google ou com e-mail e senha (com confirmação de e-mail). Cada conta vê só os próprios dados, salvos no Firebase (Firestore).
 
