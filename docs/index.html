@@ -192,6 +192,92 @@ nav.bottom .badge{position:absolute;top:-4px;right:2px;margin:0;min-width:18px;p
 .msg{min-height:110px}
 .conta{display:flex;flex-direction:column;gap:8px}
 .conta button{text-align:left;padding:12px}
+/* ===== Efeito vidro (estilo "liquid glass" do iPhone) =====
+   Fica por cima do layout acima: menu de baixo, cabeçalho, botão +, folhas e botões de toque.
+   Navegadores sem backdrop-filter caem num fundo quase opaco, então o texto continua legível. */
+:root{
+  --glass:rgba(255,255,255,.68); --glass-strong:rgba(255,255,255,.78); --glass-btn:rgba(255,255,255,.62);
+  --glass-edge:rgba(255,255,255,.75); --glass-line:rgba(20,50,65,.10);
+  --glass-hi:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(255,255,255,.25);
+  --glass-shadow:0 8px 28px rgba(15,60,85,.16),0 1px 3px rgba(15,60,85,.08);
+  --glass-blur:blur(22px) saturate(185%);
+  --blob1:rgba(15,111,143,.20); --blob2:rgba(79,179,212,.22); --blob3:rgba(47,125,79,.10);
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --glass:rgba(28,44,52,.64); --glass-strong:rgba(24,38,46,.82); --glass-btn:rgba(255,255,255,.07);
+  --glass-edge:rgba(255,255,255,.16); --glass-line:rgba(255,255,255,.08);
+  --glass-hi:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.04);
+  --glass-shadow:0 10px 30px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.3);
+  --blob1:rgba(79,179,212,.16); --blob2:rgba(15,111,143,.22); --blob3:rgba(108,199,144,.07)}}
+:root[data-theme="dark"]{
+  --glass:rgba(28,44,52,.64); --glass-strong:rgba(24,38,46,.82); --glass-btn:rgba(255,255,255,.07);
+  --glass-edge:rgba(255,255,255,.16); --glass-line:rgba(255,255,255,.08);
+  --glass-hi:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(255,255,255,.04);
+  --glass-shadow:0 10px 30px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.3);
+  --blob1:rgba(79,179,212,.16); --blob2:rgba(15,111,143,.22); --blob3:rgba(108,199,144,.07)}
+/* fundo com manchas suaves de cor: é o que o vidro "desfoca" por trás */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(60vmax 45vmax at 0% 0%,var(--blob1),transparent 70%),
+  radial-gradient(55vmax 50vmax at 100% 35%,var(--blob2),transparent 70%),
+  radial-gradient(60vmax 40vmax at 20% 100%,var(--blob3),transparent 70%),var(--bg)}
+body{background:transparent}
+/* superfícies de vidro */
+nav.bottom,header.top,.fab,.sheet,.toast{
+  -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur)}
+/* cabeçalho fixo de vidro */
+.wrap{padding-top:0}
+header.top{position:sticky;top:0;z-index:4;margin-inline:-16px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;
+  background:var(--glass);border-bottom:1px solid var(--glass-line)}
+/* menu de baixo: barra flutuante em cápsula */
+nav.bottom{left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));padding:6px;border-radius:30px;
+  background:var(--glass);border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow),var(--glass-hi)}
+@media (min-width:600px){nav.bottom{left:50%;right:auto;transform:translateX(-50%);width:560px;border:1px solid var(--glass-edge);border-radius:30px}}
+nav.bottom button{padding:6px 0 5px;border-radius:24px;gap:2px;transition:background .25s ease,color .25s ease,transform .15s ease}
+nav.bottom .pill{height:28px}
+nav.bottom button[aria-current="page"]{background:var(--glass-btn);box-shadow:var(--glass-hi),0 2px 10px rgba(15,60,85,.10);border:1px solid var(--glass-edge)}
+nav.bottom button[aria-current="page"] .pill{background:none}
+nav.bottom button:not([aria-current="page"]){border:1px solid transparent}
+nav.bottom .badge{box-shadow:0 0 0 2px var(--glass-strong)}
+/* botão + flutuante */
+.fab{bottom:calc(88px + env(safe-area-inset-bottom,0px));border-radius:50%;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 78%,#fff) 0%,color-mix(in srgb,var(--accent) 88%,transparent) 100%);
+  border:1px solid color-mix(in srgb,#fff 45%,transparent);
+  box-shadow:0 10px 26px color-mix(in srgb,var(--accent) 45%,transparent),inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 6px rgba(0,0,0,.12)}
+/* botões de toque: vidro claro com brilho na borda de cima */
+button:where(:not(.link,.avatar,.primary,.ghost)),.btns>*,.actions a{
+  background:var(--glass-btn);border-color:var(--glass-edge);box-shadow:var(--glass-hi)}
+nav.bottom button:not([aria-current="page"]),.sec button,.links button,nav.tabs button{background:none;box-shadow:none}
+button.primary,.btns .p{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 86%,#fff),var(--accent));
+  border-color:color-mix(in srgb,var(--accent) 70%,#fff);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 3px 10px color-mix(in srgb,var(--accent) 28%,transparent)}
+.btns .wa{background:color-mix(in srgb,var(--ok-soft) 80%,transparent);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
+button,.btns>*,.actions a,.day,.stat{transition:transform .15s ease,background-color .2s ease,box-shadow .2s ease}
+button:active,.btns>*:active,.actions a:active{transform:scale(.96)}
+.fab:active{transform:scale(.92)}
+nav.bottom button:active{transform:scale(.94)}
+/* chips selecionáveis, dias e filtros */
+.filters button,.seg button,.eq-pick button{border-radius:20px}
+.filters button[aria-pressed="true"],.seg button[aria-pressed="true"],.eq-pick button[aria-pressed="true"]{
+  background:color-mix(in srgb,var(--accent-soft) 85%,transparent);border-color:color-mix(in srgb,var(--accent) 60%,transparent);
+  box-shadow:var(--glass-hi),0 2px 8px color-mix(in srgb,var(--accent) 18%,transparent)}
+.day{border-radius:16px}
+.day[aria-pressed="true"]{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 82%,#fff),var(--accent));border-color:color-mix(in srgb,var(--accent) 70%,#fff);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 4px 12px color-mix(in srgb,var(--accent) 30%,transparent)}
+.day.hoje:not([aria-pressed="true"]){border-color:color-mix(in srgb,var(--accent) 70%,transparent)}
+/* cartões levemente translúcidos para o fundo aparecer */
+.stat,.card,.item,.client,.banner,.empty{box-shadow:0 1px 2px rgba(15,60,85,.05),var(--glass-hi)}
+.stat,.card,.item,.client,.day:not([aria-pressed="true"]){background:color-mix(in srgb,var(--surface) 82%,transparent);border-color:var(--glass-edge)}
+/* folhas (formulários) e aviso */
+.sheet-bg{-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.sheet{background:var(--glass-strong);border:1px solid var(--glass-edge);border-bottom:none;box-shadow:var(--glass-shadow),var(--glass-hi);border-radius:24px 24px 0 0}
+@media (min-width:640px){.sheet{border-radius:24px;border-bottom:1px solid var(--glass-edge)}}
+.toast{border-radius:22px;background:color-mix(in srgb,var(--ink) 78%,transparent);box-shadow:var(--glass-shadow)}
+/* sem suporte a desfoque: vidro vira superfície sólida */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  header.top,nav.bottom{background:var(--surface)} .sheet{background:var(--surface)}}
+/* quem pede menos transparência no sistema também recebe superfície sólida */
+@media (prefers-reduced-transparency:reduce){
+  header.top,nav.bottom,.sheet{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@media (prefers-reduced-motion:reduce){button:active,.btns>*:active,.actions a:active,.fab:active,nav.bottom button:active{transform:none}}
 </style>
 </head>
 <body>
