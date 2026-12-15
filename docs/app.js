@@ -49,6 +49,16 @@ const num=v=>{v=String(v||"").trim();if(v.includes(","))v=v.replace(/\./g,"").re
 const qfmt=n=>Number(n||0).toLocaleString("pt-BR",{maximumFractionDigits:2});
 const matTxt=s=>(s.materiais||[]).map(m=>qfmt(m.qtd)+" "+(m.unidade||"")+" "+m.nome).join(", ");
 const docLabel=c=>c.pessoa==="PJ"?"CNPJ":"CPF";
+/* ---------- equipamentos do cliente ----------
+   cliente.equips = [{id,nome}] (lista); cliente.equipamentos = texto com todos (para busca, PDF e dados antigos).
+   serviço.equipIds = ids dos equipamentos atendidos; serviço.equipTxt = nomes guardados no momento do agendamento. */
+const equipsDe=c=>c&&Array.isArray(c.equips)&&c.equips.length?c.equips:c&&c.equipamentos?[{id:"legado",nome:c.equipamentos}]:[];
+const eqPlural=n=>n+(n>1?" equipamentos":" equipamento");
+function svcEquipTxt(s){const c=cli(s.clienteId),eqs=equipsDe(c);
+  if(Array.isArray(s.equipIds)&&s.equipIds.length){const nomes=s.equipIds.map(id=>(eqs.find(e=>e.id===id)||{}).nome).filter(Boolean);
+    if(nomes.length)return(eqs.length>1&&nomes.length===eqs.length?"Todos ("+eqs.length+"): ":"")+nomes.join(", ");if(s.equipTxt)return s.equipTxt}
+  return eqs.length?(eqs.length>1?"Todos ("+eqs.length+"): ":"")+eqs.map(e=>e.nome).join(", "):""}
+const eqLabel=s=>{const n=Array.isArray(s.equipIds)?s.equipIds.length:0,tot=equipsDe(cli(s.clienteId)).length;return(n&&n<tot?n:tot)>1?"Equipamentos":"Equipamento"};
 /* ---------- render ---------- */
 const WDF=["Domingo","Segunda","Terça","Quarta","Quinta","Sexta","Sábado"],MESF=["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 let diaSel=null,filtro="todos",lembSeg=null,nomeUser="";
@@ -74,7 +84,7 @@ function svcCard(s,t,{withDay=false}={}){
   chips.push(late?'<span class="chip late">atrasado</span>':ok?'<span class="chip ok">✓ concluído</span>':isPJ(c)?"":'<span class="chip">agendado</span>');
   if(isEx(s)||isEx(c))chips.push('<span class="chip ex">exemplo</span>');
   const meta=[esc(s.tipo)+(s.valor?" · "+money(s.valor):"")];
-  if(c.endereco)meta.push(esc(c.endereco));if(c.equipamentos)meta.push("Equipamento: "+esc(c.equipamentos));
+  if(c.endereco)meta.push(esc(c.endereco));const eqt=svcEquipTxt(s);if(eqt)meta.push(eqLabel(s)+": "+esc(eqt));
   if(matTxt(s))meta.push("Materiais: "+esc(matTxt(s)));if(s.obs)meta.push(esc(s.obs));
   let acts="";
   if(s.status==="agendado"){const wa=waHref(c,msgVisita(s,late)),mp=mapsHref(c);
@@ -206,7 +216,7 @@ function renderClientes(){
     const prox=mine.filter(s=>s.status==="agendado"||s.status==="previsto").sort(byDate)[0];
     const ult=mine.filter(s=>s.status==="concluido").sort(byDate).pop();
     return`<button class="client" data-act="cliente" data-id="${c.id}"><div class="body"><div class="line1"><strong>${esc(c.nome)}</strong><span class="chip ${c.pessoa==="PJ"?"":"mute"}">${c.pessoa==="PJ"?"CNPJ":"Pessoa física"}</span>${isEx(c)?'<span class="chip ex">exemplo</span>':""}</div>
-     <div class="meta">${esc(c.telefone||"sem telefone")}${c.documento?" · "+docLabel(c)+" "+esc(c.documento):""}${c.endereco?" · "+esc(c.endereco):""}</div>
+     <div class="meta">${esc(c.telefone||"sem telefone")}${c.documento?" · "+docLabel(c)+" "+esc(c.documento):""}${c.endereco?" · "+esc(c.endereco):""}${equipsDe(c).length?" · "+eqPlural(equipsDe(c).length):""}</div>
      <div class="meta">${ult?"Último: "+short(ult.data)+" "+esc(ult.tipo):"Sem serviço concluído"}${prox?" · Próximo: "+short(prox.data)+(prox.status==="previsto"?" (pré-agendado)":""):""}</div></div>
      ${prox&&prox.status==="previsto"&&diffDays(t,prox.data)<=30?'<span class="chip warn">oferecer</span>':""}</button>`}).join("")}
 
@@ -387,7 +397,7 @@ function openSheet(html,onMount){root.innerHTML=`<div class="sheet-bg" id="sheet
   const bg=document.getElementById("sheet-bg");bg.addEventListener("click",e=>{if(e.target===bg)close()});
   bg.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",close));
   const first=bg.querySelector("input,select,textarea");if(first)first.focus({preventScroll:true});
-  wirePessoa(bg);onMount&&onMount(bg)}
+  wirePessoa(bg);wireEquips(bg,()=>bg.dispatchEvent(new Event("equips")));onMount&&onMount(bg)}
 function close(){root.innerHTML=""}
 document.addEventListener("keydown",e=>{if(e.key==="Escape")close()});
 function toast(msg){const d=document.createElement("div");d.className="toast";d.textContent=msg;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
@@ -398,12 +408,29 @@ function clienteFields(c={}){const pj=c.pessoa==="PJ";return`
   <div class="field"><label for="c-nome" id="c-nome-l">${pj?"Razão social / nome da empresa":"Nome"}</label><input id="c-nome" value="${esc(c.nome)}" placeholder="Ex.: Maria Souza"></div>
   <div class="row"><div class="field"><label for="c-tel">Telefone / WhatsApp</label><input id="c-tel" inputmode="tel" value="${esc(c.telefone)}" placeholder="(11) 98888-7777"></div>
   <div class="field"><label for="c-end">Endereço / bairro</label><input id="c-end" value="${esc(c.endereco)}"></div></div>
-  <div class="field"><label for="c-eq">Equipamentos</label><input id="c-eq" value="${esc(c.equipamentos)}" placeholder="Ex.: Split 12.000 BTUs sala, 9.000 quarto"></div>`}
+  ${equipFields(c)}`}
+const eqRow=(e,i)=>`<div class="eq-row" data-id="${esc(e.id)}"><span class="eq-n">${i+1}</span><input aria-label="Equipamento ${i+1}" value="${esc(e.nome)}" placeholder="Ex.: Split 12.000 BTUs – sala"><button type="button" class="ghost" data-eq-del aria-label="Remover equipamento">✕</button></div>`;
+function equipFields(c){const eqs=equipsDe(c),lista=eqs.length?eqs:[{id:uid(),nome:""}];return`
+  <div class="field"><label for="c-qtd">Quantidade de equipamentos</label>
+   <div class="qtd"><button type="button" data-eq-q="-1" aria-label="Menos um equipamento">−</button><input id="c-qtd" inputmode="numeric" value="${lista.length}"><button type="button" data-eq-q="1" aria-label="Mais um equipamento">+</button></div></div>
+  <div class="group" id="c-eqs">${lista.map(eqRow).join("")}</div>
+  <p class="meta" style="margin:0">Descreva cada aparelho (modelo, BTUs, cômodo). Ao agendar, você escolhe em qual será o serviço.</p>`}
+function wireEquips(bg,onChange=()=>{}){const box=bg.querySelector("#c-eqs"),q=bg.querySelector("#c-qtd");if(!box)return;
+  const renum=()=>{box.querySelectorAll(".eq-row").forEach((r,i)=>{r.querySelector(".eq-n").textContent=i+1;r.querySelector("input").setAttribute("aria-label","Equipamento "+(i+1))});q.value=box.children.length;onChange()};
+  const setN=n=>{n=Math.max(1,Math.min(50,n|0||1));while(box.children.length<n)box.insertAdjacentHTML("beforeend",eqRow({id:uid(),nome:""},box.children.length));
+    while(box.children.length>n)box.lastElementChild.remove();renum()};
+  bg.querySelectorAll("[data-eq-q]").forEach(b=>b.onclick=()=>setN(box.children.length+ +b.dataset.eqQ));
+  q.onchange=()=>setN(parseInt(q.value,10));
+  box.addEventListener("click",e=>{const d=e.target.closest("[data-eq-del]");if(!d)return;if(box.children.length>1)d.closest(".eq-row").remove();else d.closest(".eq-row").querySelector("input").value="";renum()});
+  box.addEventListener("input",onChange)}
+function readEquips(bg){const rows=[...bg.querySelectorAll("#c-eqs .eq-row")];
+  if(rows.length===1&&!rows[0].querySelector("input").value.trim())return[];
+  return rows.map((r,i)=>({id:r.dataset.id,nome:r.querySelector("input").value.trim()||"Equipamento "+(i+1)}))}
 function wirePessoa(bg){const seg=bg.querySelector("#c-pessoa");if(!seg)return;seg.querySelectorAll("button").forEach(b=>b.onclick=()=>{
   seg.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));const pj=b.dataset.p==="PJ";
   bg.querySelector("#c-doc-l").textContent=pj?"CNPJ":"CPF";bg.querySelector("#c-doc").placeholder=pj?"00.000.000/0000-00":"000.000.000-00";
   bg.querySelector("#c-nome-l").textContent=pj?"Razão social / nome da empresa":"Nome"})}
-const readCliente=bg=>({pessoa:bg.querySelector('#c-pessoa [aria-pressed="true"]').dataset.p,documento:bg.querySelector("#c-doc").value.trim(),nome:bg.querySelector("#c-nome").value.trim(),telefone:bg.querySelector("#c-tel").value.trim(),endereco:bg.querySelector("#c-end").value.trim(),equipamentos:bg.querySelector("#c-eq").value.trim()});
+const readCliente=bg=>({pessoa:bg.querySelector('#c-pessoa [aria-pressed="true"]').dataset.p,documento:bg.querySelector("#c-doc").value.trim(),nome:bg.querySelector("#c-nome").value.trim(),telefone:bg.querySelector("#c-tel").value.trim(),endereco:bg.querySelector("#c-end").value.trim(),...(eqs=>({equips:eqs,equipamentos:eqs.map(e=>e.nome).join(", ")}))(readEquips(bg))});
 
 function sheetCliente(id){
   const c=id?S.clientes.get(id):{};
@@ -418,6 +445,7 @@ function sheetServico(id,preset={},onSaved){
   openSheet(`<h3>${id?"Editar serviço":"Novo serviço"}</h3>
    <div class="field"><label for="v-cli">Cliente</label><select id="v-cli"><option value="__novo">+ Cadastrar novo cliente</option>${opts}</select></div>
    <div id="novo-cli">${clienteFields(preset._novo||{})}</div>
+   <div class="field" id="v-eq-f" hidden><label>Em qual equipamento vai ser o serviço?</label><div class="eq-pick" id="v-eq"></div></div>
    <div class="field"><label for="v-tipo">Tipo de serviço</label><select id="v-tipo">${TIPOS.map(t=>`<option ${t===s.tipo?"selected":""}>${t}</option>`).join("")}</select></div>
    <div class="row"><div class="field"><label for="v-data">Data</label><input id="v-data" type="date" value="${s.data}"></div>
    <div class="field"><label for="v-hora">Hora</label><input id="v-hora" type="time" value="${s.hora||""}"></div></div>
@@ -430,22 +458,35 @@ function sheetServico(id,preset={},onSaved){
     if(!s.clienteId&&opts&&!preset._novo)sel.value=sel.options[1].value;
     const oldMats=id&&s.status==="agendado"?(s.materiais||[]):[];
     const ed=matEditor(bg,s.materiais||[]);
-    const sync=()=>nc.hidden=sel.value!=="__novo";sync();sel.onchange=sync;
+    // escolha do(s) equipamento(s): só aparece quando o cliente tem mais de um
+    const pick=bg.querySelector("#v-eq"),pf=bg.querySelector("#v-eq-f");
+    const fonte=()=>sel.value==="__novo"?readEquips(bg):equipsDe(S.clientes.get(sel.value));
+    let base=s.clienteId,escolha=new Set(s.equipIds||[]),vistos=new Set(s.equipIds&&s.equipIds.length?equipsDe(cli(s.clienteId)).map(e=>e.id):[]);
+    const drawEq=()=>{if(sel.value!==base){base=sel.value;escolha=new Set();vistos=new Set()}
+      const eqs=fonte();eqs.forEach(e=>{if(!vistos.has(e.id)){vistos.add(e.id);escolha.add(e.id)}});
+      pf.hidden=eqs.length<2;if(pf.hidden)return;
+      const tudo=eqs.every(e=>escolha.has(e.id));
+      pick.innerHTML=`<button type="button" data-all aria-pressed="${tudo}">Todos (${eqs.length})</button>`+eqs.map(e=>`<button type="button" data-eq="${esc(e.id)}" aria-pressed="${escolha.has(e.id)}">${esc(e.nome)}</button>`).join("")};
+    pick.onclick=e=>{const b=e.target.closest("button");if(!b)return;
+      if(b.hasAttribute("data-all"))fonte().forEach(x=>escolha.add(x.id));else{const id=b.dataset.eq;escolha.has(id)?escolha.delete(id):escolha.add(id)}drawEq()};
+    bg.addEventListener("equips",drawEq);
+    const sync=()=>{nc.hidden=sel.value!=="__novo";drawEq()};sync();sel.onchange=sync;
     bg.querySelector("#ok").onclick=()=>{
       const err=bg.querySelector("#err"),fail=m=>{err.hidden=false;err.textContent=m};
-      let cid=sel.value;
+      let cid=sel.value;const eqs=fonte(),escolhidos=eqs.length<2?eqs:eqs.filter(e=>escolha.has(e.id));
+      if(!escolhidos.length&&eqs.length)return fail("Escolha em qual equipamento vai ser o serviço.");
       if(cid==="__novo"){const d=readCliente(bg);if(!d.nome)return fail("Informe o nome do novo cliente.");cid=uid();save("clientes",cid,{...d,criadoEm:today()})}
       const data=bg.querySelector("#v-data").value;if(!data)return fail("Escolha a data do serviço.");
       const valor=num(bg.querySelector("#v-valor").value);
       const novos=ed.read();syncStock(oldMats,novos);
-      const d2={...s,clienteId:cid,tipo:bg.querySelector("#v-tipo").value,data,hora:bg.querySelector("#v-hora").value,valor,obs:bg.querySelector("#v-obs").value.trim(),status:"agendado",materiais:novos};delete d2._novo;
+      const d2={...s,clienteId:cid,tipo:bg.querySelector("#v-tipo").value,data,hora:bg.querySelector("#v-hora").value,valor,obs:bg.querySelector("#v-obs").value.trim(),status:"agendado",materiais:novos,equipIds:escolhidos.map(e=>e.id),equipTxt:escolhidos.map(e=>e.nome).join(", ")};delete d2._novo;
       save("servicos",id||uid(),d2);onSaved&&onSaved();
       close();toast("Serviço salvo na agenda")}})}
 
 function sheetConcluir(id){
   const s=S.servicos.get(id),c=cli(s.clienteId);let meses=6;
   const fecha=s.data>today()?today():s.data;
-  openSheet(`<h3>Concluir serviço</h3><p class="meta">${esc(c.nome)} · ${esc(s.tipo)}</p>
+  openSheet(`<h3>Concluir serviço</h3><p class="meta">${esc(c.nome)} · ${esc(s.tipo)}${svcEquipTxt(s)?"<br>"+eqLabel(s)+": "+esc(svcEquipTxt(s)):""}</p>
    <div class="row"><div class="field"><label for="k-data">Feito em</label><input id="k-data" type="date" value="${fecha}"></div>
    <div class="field"><label for="k-valor">Valor cobrado (R$)</label><input id="k-valor" inputmode="decimal" value="${s.valor||""}"></div></div>
    ${MATS_FIELD("Materiais usados","Confira as quantidades. A diferença é ajustada no estoque.")}
@@ -462,16 +503,17 @@ function sheetConcluir(id){
       const valor=num(bg.querySelector("#k-valor").value);
       const usados=ed.read();syncStock(s.materiais||[],usados);
       save("servicos",id,{...s,status:"concluido",data:d,valor,concluidoEm:today(),materiais:usados});
-      if(meses){save("servicos",uid(),{clienteId:s.clienteId,tipo:"Manutenção preventiva",data:addMonths(d,meses),hora:"",status:"previsto",intervalo:meses,origemId:id,valor:0,obs:""})}
+      if(meses){save("servicos",uid(),{clienteId:s.clienteId,tipo:"Manutenção preventiva",data:addMonths(d,meses),hora:"",status:"previsto",intervalo:meses,origemId:id,valor:0,obs:"",equipIds:s.equipIds||[],equipTxt:s.equipTxt||""})}
       close();toast(meses?`Concluído. Manutenção pré-agendada para ${short(addMonths(d,meses))}`:"Serviço concluído")}})}
 
 function sheetConfirm(title,text,label,fn){openSheet(`<h3>${title}</h3><p>${text}</p><div class="sheet-actions"><button data-close>Voltar</button><button class="primary" id="ok">${label}</button></div>`,bg=>bg.querySelector("#ok").onclick=()=>{fn();close()})}
 
 function sheetFicha(id){
-  const c=S.clientes.get(id),mine=svcs().filter(s=>s.clienteId===id).sort(byDate).reverse();
+  const c=S.clientes.get(id),eqs=equipsDe(c),mine=svcs().filter(s=>s.clienteId===id).sort(byDate).reverse();
   const lab={agendado:["agendado",""],concluido:["concluído","ok"],previsto:["pré-agendado","warn"],cancelado:["cancelado","mute"]};
-  openSheet(`<h3>${esc(c.nome)}</h3><p class="meta">${c.pessoa==="PJ"?"Empresa":"Pessoa física"}${c.documento?" · "+docLabel(c)+" "+esc(c.documento):""}<br>${esc(c.telefone||"sem telefone")}${c.endereco?" · "+esc(c.endereco):""}${c.equipamentos?"<br>Equipamento: "+esc(c.equipamentos):""}</p>
-   <div class="hist">${mine.length?mine.map(s=>`<div><span>${short(s.data)} · ${esc(s.tipo)}${s.valor?" · "+money(s.valor):""}${matTxt(s)?`<br><small class="meta">Materiais: ${esc(matTxt(s))}</small>`:""}</span><span class="chip ${lab[s.status][1]}">${lab[s.status][0]}</span></div>`).join(""):'<p class="meta">Nenhum serviço ainda.</p>'}</div>
+  openSheet(`<h3>${esc(c.nome)}</h3><p class="meta">${c.pessoa==="PJ"?"Empresa":"Pessoa física"}${c.documento?" · "+docLabel(c)+" "+esc(c.documento):""}<br>${esc(c.telefone||"sem telefone")}${c.endereco?" · "+esc(c.endereco):""}</p>
+   ${eqs.length?`<div class="field"><label>${eqPlural(eqs.length)}</label><ol class="eq-list">${eqs.map(e=>`<li>${esc(e.nome)}</li>`).join("")}</ol></div>`:""}
+   <div class="hist">${mine.length?mine.map(s=>`<div><span>${short(s.data)} · ${esc(s.tipo)}${s.valor?" · "+money(s.valor):""}${eqs.length>1&&svcEquipTxt(s)?`<br><small class="meta">${eqLabel(s)}: ${esc(svcEquipTxt(s))}</small>`:""}${matTxt(s)?`<br><small class="meta">Materiais: ${esc(matTxt(s))}</small>`:""}</span><span class="chip ${lab[s.status][1]}">${lab[s.status][0]}</span></div>`).join(""):'<p class="meta">Nenhum serviço ainda.</p>'}</div>
    <div class="sheet-actions"><button class="ghost" id="del">Excluir cliente</button><button id="ed">Editar dados</button><button class="primary" id="ns">Novo serviço</button></div>`,bg=>{
     bg.querySelector("#ed").onclick=()=>sheetCliente(id);
     bg.querySelector("#ns").onclick=()=>sheetServico(null,{clienteId:id});
